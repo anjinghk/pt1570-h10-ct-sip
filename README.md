@@ -1,0 +1,40 @@
+# PT1570-H10-CT ImmortalWrt SIP 云编译
+
+本仓库使用 GitHub Actions 从 [`crysister/rtl9617c-immortalwrt`](https://github.com/crysister/rtl9617c-immortalwrt) 的 `feat/rtl9617c-pt1570-h10-ct` 分支编译 Youhua PT1570-H10-CT 固件，并内置：
+
+- `rtl9617c-fxs-sip`：RTL9617C FXS 单线 SIP/UDP 电话守护进程；
+- `luci-app-rtl9617c-fxs`：FXS 硬件诊断与 SIP 管理页面。
+
+不会同时编译 `rtl9617c-fxs-h248` 或 56k 拨号组件，因为 SIP、H.248 和 56k 服务共用 `/dev/fxs0`，运行时必须互斥。
+
+## 手动触发
+
+1. 打开仓库的 **Actions** 页面；
+2. 选择 **build-pt1570-h10-ct-sip**；
+3. 点击 **Run workflow**；
+4. 源码分支默认是 `feat/rtl9617c-pt1570-h10-ct`，可改成其他分支、标签或 commit。
+
+构建成功后，固件会出现在：
+
+- 本次 Actions Run 的 Artifacts 中；
+- GitHub Releases 的预发布版本中（默认开启）。
+
+## 刷入后配置
+
+SIP 服务默认关闭。先建立电信语音 WAN/VLAN（参考原 TEWA 配置：Internet 语音 VLAN 45、802.1p 6、DHCP；实际接口名不能照搬 `veip0.2`），再在 LuCI 的 FXS/SIP 页面填写：
+
+- Registrar/Domain；
+- SIP 用户名；
+- 完整鉴权用户名（如 `+86...@domain`）；
+- SIP 密码；
+- Outbound Proxy（如运营商要求）。
+
+也可以编辑 `/etc/config/rtl9617c_sip`，然后执行：
+
+```sh
+/etc/init.d/rtl9617c-fxs-h248 stop 2>/dev/null || true
+/etc/init.d/rtl9617c-fxs-sip restart
+logread -e fxs-sipd | tail -n 80
+```
+
+该 SIP 组件当前支持 IPv4 UDP、Digest MD5、G.711 PCMA/PCMU 和 RTP；不支持 TLS、SRTP 或 IMS AKA。
