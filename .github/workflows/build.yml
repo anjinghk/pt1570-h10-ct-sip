@@ -1,0 +1,184 @@
+name: build-pt1570-h10-ct-sip
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: 'crysister/rtl9617c-immortalwrt branch, tag or commit'
+        required: true
+        default: 'feat/rtl9617c-pt1570-h10-ct'
+      create_release:
+        description: 'Create a GitHub prerelease after a successful build'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pt1570-h10-ct-sip-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build PT1570-H10-CT SIP firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout build manifest
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Install ImmortalWrt build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk \
+            gettext gcc-multilib g++-multilib git gnutls-dev gperf haveged help2man intltool \
+            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool libyaml-dev libz-dev lld llvm lrzsz mkisofs msmtp nano ninja-build \
+            p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils \
+            python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig \
+            texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
+
+      - name: Checkout ImmortalWrt source
+        uses: actions/checkout@v4
+        with:
+          repository: crysister/rtl9617c-immortalwrt
+          ref: ${{ inputs.source_ref }}
+          path: firmware
+          fetch-depth: 1
+
+      - name: Record source revision
+        working-directory: firmware
+        run: |
+          echo "SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          git log -1 --oneline
+
+      - name: Cache downloaded source archives
+        uses: actions/cache@v4
+        with:
+          path: firmware/dl
+          key: dl-${{ runner.os }}-${{ hashFiles('firmware/feeds.conf.default') }}-${{ env.SOURCE_SHA }}
+          restore-keys: |
+            dl-${{ runner.os }}-${{ hashFiles('firmware/feeds.conf.default') }}-
+            dl-${{ runner.os }}-
+
+      - name: Cache compiler cache
+        uses: actions/cache@v4
+        with:
+          path: firmware/.ccache
+          key: ccache-${{ runner.os }}-${{ env.SOURCE_SHA }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ env.SOURCE_SHA }}-
+            ccache-${{ runner.os }}-
+
+      - name: Update and install feeds
+        working-directory: firmware
+        run: |
+          set -euxo pipefail
+          ./scripts/feeds update -a
+
+          # rtl9617c-packages uses Git submodules for individual driver/LuCI feeds.
+          for feed_dir in feeds/*; do
+            if [ -f "$feed_dir/.gitmodules" ]; then
+              git -C "$feed_dir" submodule update --init --recursive
+            fi
+          done
+
+          ./scripts/feeds install -a
+
+      - name: Generate and validate configuration
+        working-directory: firmware
+        run: |
+          set -euxo pipefail
+          cp ../config.seed .config
+          make defconfig
+
+          grep -q '^CONFIG_TARGET_rtl9617c=y$' .config
+          grep -q '^CONFIG_TARGET_rtl9617c_generic=y$' .config
+          grep -q '^CONFIG_TARGET_rtl9617c_generic_DEVICE_youhua_pt1570_h10_ct_2p5g=y$' .config
+          grep -q '^CONFIG_PACKAGE_rtl9617c-fxs-sip=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-rtl9617c-fxs=y$' .config
+
+          # H.248 and 56k must not be built into the same firmware image.
+          if grep -Eq '^CONFIG_PACKAGE_(rtl9617c-fxs-h248|rtl9617c-fxs-v90d)=y$' .config; then
+            echo "::error::H.248/56k package was selected; these services conflict with SIP on /dev/fxs0."
+            exit 1
+          fi
+
+      - name: Download package sources
+        working-directory: firmware
+        run: make download -j"$(nproc)"
+
+      - name: Build firmware
+        working-directory: firmware
+        run: |
+          set -o pipefail
+          make -j"$(nproc)" 2>&1 | tee build.log || {
+            echo "Parallel build failed; rerunning single-threaded with verbose output."
+            make -j1 V=s 2>&1 | tee build-failed.log
+            exit 1
+          }
+
+      - name: Collect firmware artifacts
+        if: success()
+        working-directory: firmware
+        run: |
+          set -euxo pipefail
+          mkdir -p ../release
+          find bin/targets/rtl9617c/generic -maxdepth 1 -type f \
+            \( -name '*sysupgrade.itb' -o -name '*recovery.itb' -o -name 'sha256sums' -o -name '*.manifest' \) \
+            -exec cp {} ../release/ \;
+          (cd ../release && sha256sum * > SHA256SUMS.generated || true)
+          ls -lah ../release
+
+      - name: Upload Actions artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pt1570-h10-ct-sip-${{ env.SOURCE_SHA }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-failure-logs-${{ github.run_id }}
+          path: |
+            firmware/.config
+            firmware/build.log
+            firmware/build-failed.log
+            firmware/logs/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Create GitHub prerelease
+        if: success() && inputs.create_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          TAG="ct-sip-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "PT1570-H10-CT SIP build #${GITHUB_RUN_NUMBER}" \
+            --prerelease \
+            --notes "Automated build from crysister/rtl9617c-immortalwrt@${SOURCE_SHA}.
+
+          Included packages:
+          - rtl9617c-fxs-sip
+          - luci-app-rtl9617c-fxs
+
+          SIP service is disabled by default. Configure the voice WAN/VLAN and SIP account in LuCI or /etc/config/rtl9617c_sip before enabling it. H.248 and 56k services conflict with SIP because they share /dev/fxs0."
