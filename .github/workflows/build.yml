@@ -83,16 +83,26 @@ jobs:
 
       - name: Update and install feeds
         working-directory: firmware
+        env:
+          # CT source branch is dated 2026-12-12. Current rtl9617c-wfo master
+          # expects newer in-tree kernel/mac80211 ABI, so pin the whole feed
+          # to the matching source-era commit.
+          RTL9617C_FEED_SHA: cdfdb9f31218cf909d3e20d511cc54df21c9d5e3
+          # SIP support was added to rtl9617c-fxs after that feed snapshot.
+          # Upgrade only this userspace/LuCI component to a SIP-enabled commit.
+          RTL9617C_FXS_SHA: 1f995551389b41977a4453e193170bc948d6a406
         run: |
           set -euxo pipefail
           ./scripts/feeds update -a
 
+          git -C feeds/rtl9617c fetch --depth 1 origin "$RTL9617C_FEED_SHA"
+          git -C feeds/rtl9617c checkout --detach "$RTL9617C_FEED_SHA"
+
           # rtl9617c-packages uses Git submodules for individual driver/LuCI feeds.
-          for feed_dir in feeds/*; do
-            if [ -f "$feed_dir/.gitmodules" ]; then
-              git -C "$feed_dir" submodule update --init --recursive
-            fi
-          done
+          git -C feeds/rtl9617c submodule update --init --recursive
+
+          git -C feeds/rtl9617c/rtl9617c-fxs fetch --depth 1 origin "$RTL9617C_FXS_SHA"
+          git -C feeds/rtl9617c/rtl9617c-fxs checkout --detach "$RTL9617C_FXS_SHA"
 
           ./scripts/feeds install -a
 
