@@ -95,14 +95,20 @@ jobs:
           set -euxo pipefail
           ./scripts/feeds update -a
 
+          # The moving feed can contain submodule directories that become
+          # tracked files in the pinned snapshot. Remove generated/submodule
+          # leftovers before switching commits in this disposable CI clone.
+          git -C feeds/rtl9617c clean -ffdx
           git -C feeds/rtl9617c fetch --depth 1 origin "$RTL9617C_FEED_SHA"
-          git -C feeds/rtl9617c checkout --detach "$RTL9617C_FEED_SHA"
+          git -C feeds/rtl9617c checkout -f --detach "$RTL9617C_FEED_SHA"
 
           # rtl9617c-packages uses Git submodules for individual driver/LuCI feeds.
+          git -C feeds/rtl9617c submodule sync --recursive
           git -C feeds/rtl9617c submodule update --init --recursive
 
+          git -C feeds/rtl9617c/rtl9617c-fxs clean -ffdx
           git -C feeds/rtl9617c/rtl9617c-fxs fetch --depth 1 origin "$RTL9617C_FXS_SHA"
-          git -C feeds/rtl9617c/rtl9617c-fxs checkout --detach "$RTL9617C_FXS_SHA"
+          git -C feeds/rtl9617c/rtl9617c-fxs checkout -f --detach "$RTL9617C_FXS_SHA"
 
           ./scripts/feeds install -a
 
