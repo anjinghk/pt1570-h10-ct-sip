@@ -402,6 +402,47 @@ jobs:
         cd openwrt
         bash "$GITHUB_WORKSPACE/.github/scripts/apply-extra-packages.sh"
 
+    - name: 处理 PassWall2 的 dnsmasq-full 依赖
+      if: ${{ github.event.inputs.passwall2 != 'false' }}
+      env:
+        OPT_PASSWALL2: ${{ github.event.inputs.passwall2 || 'true' }}
+        OPTIONAL_PACKAGES_FILE: ${{ runner.temp }}/optional-packages.txt
+      run: |
+        set -euo pipefail
+        cd openwrt
+        [ "${OPT_PASSWALL2}" = "true" ] || exit 0
+
+        # 现代 ImmortalWrt 使用 firewall4/nftables：显式选择 nftset 路径，
+        # 避免 PassWall2 同时拉出旧的 iptables/ipset dnsmasq 变体。
+        for sym in \
+          CONFIG_PACKAGE_luci-app-passwall2_Nftables_Transparent_Proxy; do
+          sed -i "/^# ${sym} is not set\$/d; /^${sym}=/d" .config
+          echo "${sym}=y" >> .config
+        done
+        for sym in \
+          CONFIG_PACKAGE_luci-app-passwall2_Iptables_Transparent_Proxy \
+          CONFIG_PACKAGE_dnsmasq_full_ipset \
+          CONFIG_PACKAGE_dnsmasq_full_dhcpv6; do
+          sed -i "/^# ${sym} is not set\$/d; /^${sym}=/d" .config
+          echo "# ${sym} is not set" >> .config
+        done
+
+        # PassWall2 的 nftables 透明代理硬选择 dnsmasq-full + nftset。
+        # dnsmasq-full 的 DHCPv6 仍保持关闭（上游 9bde4ee 默认值），
+        # RA/DHCPv6 继续交给 odhcpd，避免 UDP/547 与 RA 冲突。
+        for sym in CONFIG_PACKAGE_dnsmasq-full CONFIG_PACKAGE_dnsmasq_full_nftset; do
+          sed -i "/^# ${sym} is not set\$/d; /^${sym}=/d" .config
+          echo "${sym}=y" >> .config
+        done
+        sed -i '/^CONFIG_PACKAGE_dnsmasq=/d; /^# CONFIG_PACKAGE_dnsmasq is not set$/d' .config
+        echo '# CONFIG_PACKAGE_dnsmasq is not set' >> .config
+
+        # 让“禁用包”校验把本次明确需要的 dnsmasq-full 视为可选覆盖项。
+        touch "$OPTIONAL_PACKAGES_FILE"
+        grep -qxF 'dnsmasq-full' "$OPTIONAL_PACKAGES_FILE" || echo 'dnsmasq-full' >> "$OPTIONAL_PACKAGES_FILE"
+        sort -u "$OPTIONAL_PACKAGES_FILE" -o "$OPTIONAL_PACKAGES_FILE"
+        echo "✅ PassWall2: dnsmasq-full/nftset enabled; dnsmasq DHCPv4 replaced, odhcpd keeps IPv6"
+
     - name: 强制目标平台与机型
       run: |
         cd openwrt
