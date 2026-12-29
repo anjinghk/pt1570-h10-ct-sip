@@ -457,6 +457,23 @@ jobs:
           exit 1
         fi
 
+        # 新版预编译 Rust 工具链默认动态链接 libstd-HASH.so；PassWall 的
+        # shadowsocks-rust 仍只声明 RUST_ARCH_DEPENDS，打包时会报 missing
+        # dependency for libstd-*.so。补上运行库依赖并要求 defconfig 选中。
+        SS_RUST_MK="package/custom/openwrt-passwall-packages/shadowsocks-rust/Makefile"
+        if [ -f "$SS_RUST_MK" ]; then
+          if ! grep -q '+libstd-rust' "$SS_RUST_MK"; then
+            sed -i 's|DEPENDS:=\$\$(RUST_ARCH_DEPENDS)|DEPENDS:=\$\$(RUST_ARCH_DEPENDS) +libstd-rust|' "$SS_RUST_MK"
+          fi
+          grep -q '+libstd-rust' "$SS_RUST_MK"
+          grep -qxF 'libstd-rust' "$OPTIONAL_PACKAGES_FILE" || echo 'libstd-rust' >> "$OPTIONAL_PACKAGES_FILE"
+          sort -u "$OPTIONAL_PACKAGES_FILE" -o "$OPTIONAL_PACKAGES_FILE"
+          echo "✅ shadowsocks-rust: 补充 libstd-rust 运行库依赖"
+        else
+          echo "::error::$SS_RUST_MK 不存在，无法补充 Rust 动态库依赖"
+          exit 1
+        fi
+
     - name: 强制目标平台与机型
       run: |
         cd openwrt
