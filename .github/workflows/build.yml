@@ -443,6 +443,20 @@ jobs:
         sort -u "$OPTIONAL_PACKAGES_FILE" -o "$OPTIONAL_PACKAGES_FILE"
         echo "✅ PassWall2: dnsmasq-full/nftset enabled; dnsmasq DHCPv4 replaced, odhcpd keeps IPv6"
 
+        # openwrt-passwall-packages 的 shadowsocks-rust 只发布源码 tarball，
+        # 未携带 ImmortalWrt 新版 Rust 打包规则要求的 cargo vendor 包。
+        # 保留 --locked，仅允许 cargo 在编译阶段下载 Cargo.lock 固定的依赖。
+        if [ -f include/rust-package.mk ]; then
+          sed -i '/^CARGO_PKG_ARGS = /c\CARGO_PKG_ARGS =' include/rust-package.mk
+          grep -q '^CARGO_PKG_ARGS =$' include/rust-package.mk
+          echo "CARGO_NET_RETRY=10" >> "$GITHUB_ENV"
+          echo "CARGO_HTTP_MULTIPLEXING=false" >> "$GITHUB_ENV"
+          echo "✅ Cargo: 允许 PassWall2 Rust 包按 lockfile 在线获取 crate"
+        else
+          echo "::error::include/rust-package.mk 不存在，无法处理 shadowsocks-rust cargo 依赖"
+          exit 1
+        fi
+
     - name: 强制目标平台与机型
       run: |
         cd openwrt
