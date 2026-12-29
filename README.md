@@ -1,9 +1,11 @@
 # PT1570-H10-CT ImmortalWrt SIP 云编译
 
-本仓库使用 GitHub Actions 从 [`crysister/rtl9617c-immortalwrt`](https://github.com/crysister/rtl9617c-immortalwrt) 的 `feat/rtl9617c-pt1570-h10-ct` 分支编译 Youhua PT1570-H10-CT 固件，并内置：
+本仓库使用 GitHub Actions 从 [`crysister/rtl9617c-immortalwrt`](https://github.com/crysister/rtl9617c-immortalwrt) `master` 固定提交 `0f077fdcefbafcc55643fa082b344d0f58f32a64` 编译 Youhua PT1570-H10-CT 固件，并内置：
 
 - `rtl9617c-fxs-sip`：RTL9617C FXS 单线 SIP/UDP 电话守护进程；
-- `luci-app-rtl9617c-fxs`：FXS 硬件诊断与 SIP 管理页面。
+- `luci-app-rtl9617c-fxs`：FXS 硬件诊断与 SIP 管理页面；
+- PassWall 2（`luci-app-passwall2`，构建时拉取 `openwrt-passwall2` 与依赖源）；
+- MaoFan 猫饭主题和仪表盘：`luci-theme-maofan`、`luci-app-maofan`、`maofan-data`、`maofan-stun`，固定在 `c9e3261bfbc8ed05192b81d4aec982d86a3dfea9`，首次启动自动切换到 MaoFan。
 
 不会同时编译 `rtl9617c-fxs-h248` 或 56k 拨号组件，因为 SIP、H.248 和 56k 服务共用 `/dev/fxs0`，运行时必须互斥。
 
@@ -14,7 +16,7 @@
 1. 打开仓库的 **Actions** 页面；
 2. 选择 **build-pt1570-h10-ct-sip**；
 3. 点击 **Run workflow**；
-4. 源码分支默认是 `feat/rtl9617c-pt1570-h10-ct`，可改成其他分支、标签或 commit。
+4. 默认机型为 `youhua_pt1570_h10_ct_2p5g`，源码提交由 workflow 中的 `ref` 固定；需要验证其他版本时修改该固定提交。
 
 构建成功后，固件会出现在：
 

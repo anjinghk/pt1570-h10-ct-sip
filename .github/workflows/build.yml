@@ -24,7 +24,7 @@ on:
       profile:
         description: '机型（常用机型直接选；all=全部机型）'
         required: true
-        default: 'youhua_pt1500_h10_2p5g'
+        default: 'youhua_pt1570_h10_ct_2p5g'
         type: choice
         options:
           # ---- taurus (RTL9617C / RTL9615C / RTL9607DM) ----
@@ -80,9 +80,9 @@ on:
         default: false
         type: boolean
       passwall2:
-        description: '可选插件：PassWall 2（拉取 openwrt-passwall2 + passwall-packages）'
+        description: '插件：PassWall 2（拉取 openwrt-passwall2 + passwall-packages）'
         required: false
-        default: false
+        default: true
         type: boolean
       mosdns:
         description: '可选插件：MosDNS（拉取 luci-app-mosdns + geo2txt）'
@@ -154,7 +154,7 @@ on:
 # 机型表（与上面 profile 下拉的 options 一一对应，改机型时两处一起改）
 #
 #   taurus/generic（10 个）:
-#     youhua_pt1500_h10_2p5g    （友华 PT1500-H10 2.5G，含原生 FXS 电话口）
+#     youhua_pt1570_h10_ct_2p5g    （友华 PT1500-H10 2.5G，含原生 FXS 电话口）
 #     youhua_pt1500_h01_2p5g    （友华 PT1500-H01 2.5G，无电话口）
 #     youhua_pt1570_h10_cu_2p5g （友华 PT1570-H10-CU 2.5G，Wi-Fi 6 + WFO + FXS）
 #     youhua_pt1570_h10_ct_2p5g （友华 PT1570-H10-CT 2.5G，Wi-Fi 6 + WFO + FXS）
@@ -183,7 +183,7 @@ env:
 
   SOC: ${{ github.event.inputs.soc || 'taurus' }}
   # 机型：下拉选择优先，profile_custom 填了则覆盖（用于 all 之外的临时机型）
-  PROFILE: ${{ github.event.inputs.profile_custom || github.event.inputs.profile || 'youhua_pt1500_h10_2p5g' }}
+  PROFILE: ${{ github.event.inputs.profile_custom || github.event.inputs.profile || 'youhua_pt1570_h10_ct_2p5g' }}
   CONFIG_NAME: ${{ github.event.inputs.config_file || 'auto' }}
 
   UPLOAD_BIN_DIR: false
@@ -214,7 +214,7 @@ jobs:
       uses: actions/checkout@main
       with:
         repository: crysister/rtl9617c-immortalwrt
-        ref: 3e286031c3999a0026675cae27b3c4277fc491f0
+        ref: 0f077fdcefbafcc55643fa082b344d0f58f32a64
 
     - name: Replace H.248 FXS daemon with SIP
       run: |
@@ -276,7 +276,7 @@ jobs:
     - name: Load custom feeds
       env:
         ADD_OPENCLASH: ${{ github.event.inputs.openclash || 'false' }}
-        ADD_PASSWALL2: ${{ github.event.inputs.passwall2 || 'false' }}
+        ADD_PASSWALL2: ${{ github.event.inputs.passwall2 || 'true' }}
         ADD_MOSDNS: ${{ github.event.inputs.mosdns || 'false' }}
         ADD_LUCKY: ${{ github.event.inputs.lucky || 'false' }}
         ADD_FTTR: ${{ github.event.inputs.rtl9617c_fttr || 'true' }}
@@ -286,6 +286,25 @@ jobs:
         chmod +x "$DIY_P1_SH"
         cd openwrt
         "$GITHUB_WORKSPACE/$DIY_P1_SH"
+
+        # MaoFan 主题 + 仪表盘（仓库 packages/ 下是多个 OpenWrt 包）。
+        # 固定到 v1.3.4 对应提交，避免 main 漂移导致不可复现。
+        MAOFAN_TMP="$(mktemp -d)/luci-theme-maofan"
+        MAOFAN_SHA="c9e3261bfbc8ed05192b81d4aec982d86a3dfea9"
+        git clone --depth 1 https://github.com/huladabang/luci-theme-maofan "$MAOFAN_TMP"
+        git -C "$MAOFAN_TMP" fetch --depth 1 origin "$MAOFAN_SHA"
+        git -C "$MAOFAN_TMP" checkout --detach FETCH_HEAD
+        mkdir -p package/custom/maofan
+        cp -a "$MAOFAN_TMP/packages/." package/custom/maofan/
+        cat > package/custom/maofan/luci-theme-maofan/root/etc/uci-defaults/31-enable-maofan-theme <<'EOF'
+        #!/bin/sh
+        uci set luci.main.mediaurlbase='/luci-static/maofan'
+        uci commit luci
+        exit 0
+        EOF
+        chmod +x package/custom/maofan/luci-theme-maofan/root/etc/uci-defaults/31-enable-maofan-theme
+        rm -rf "$MAOFAN_TMP"
+        echo "✅ MaoFan packages source ready: $(find package/custom/maofan -mindepth 1 -maxdepth 1 -type d -printf '%f ')"
 
     - name: Update feeds
       run: |
@@ -354,6 +373,15 @@ jobs:
         cd openwrt
         "$GITHUB_WORKSPACE/$DIY_P2_SH"
 
+    - name: 启用 MaoFan 主题与仪表盘
+      run: |
+        cd openwrt
+        for pkg in luci-theme-maofan luci-app-maofan maofan-data maofan-stun; do
+          sed -i "/^# CONFIG_PACKAGE_${pkg} is not set\$/d; /^CONFIG_PACKAGE_${pkg}=/d" .config
+          echo "CONFIG_PACKAGE_${pkg}=y" >> .config
+          echo "  + $pkg"
+        done
+
     - name: 应用可选插件与额外软件包
       env:
         OPT_RTL9617C_PON: ${{ github.event.inputs.rtl9617c_pon || 'true' }}
@@ -364,7 +392,7 @@ jobs:
         OPT_RTL9617C_MULTIWAN: ${{ github.event.inputs.rtl9617c_multiwan || 'false' }}
         OPT_RTL9617C_STATUS_TEMP: ${{ github.event.inputs.rtl9617c_status_temp || 'true' }}
         OPT_OPENCLASH: ${{ github.event.inputs.openclash || 'false' }}
-        OPT_PASSWALL2: ${{ github.event.inputs.passwall2 || 'false' }}
+        OPT_PASSWALL2: ${{ github.event.inputs.passwall2 || 'true' }}
         OPT_MOSDNS: ${{ github.event.inputs.mosdns || 'false' }}
         OPT_LUCKY: ${{ github.event.inputs.lucky || 'false' }}
         OPT_WIREGUARD: ${{ github.event.inputs.wireguard || 'false' }}
@@ -707,6 +735,22 @@ jobs:
           exit 1
         fi
         echo "✅ 可选插件/额外包校验通过: $(tr '\n' ' ' < "$OPTIONAL_PACKAGES_FILE")"
+
+    - name: 校验 MaoFan 主题包
+      run: |
+        cd openwrt
+        MISS=""
+        for pkg in luci-theme-maofan luci-app-maofan maofan-data maofan-stun; do
+          if grep -q "^CONFIG_PACKAGE_${pkg}=y" .config; then
+            echo "  ✅ $pkg"
+          else
+            MISS="$MISS $pkg"
+          fi
+        done
+        if [ -n "$MISS" ]; then
+          echo "::error::MaoFan 包在 defconfig 后未生效:$MISS"
+          exit 1
+        fi
 
     # =========================================================
     # 工具链缓存
