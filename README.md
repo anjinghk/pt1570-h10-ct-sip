@@ -42,3 +42,9 @@ logread -e fxs-sipd | tail -n 80
 ```
 
 该 SIP 组件当前支持 IPv4 UDP、Digest MD5、G.711 PCMA/PCMU 和 RTP；不支持 TLS、SRTP 或 IMS AKA。
+
+---
+
+## Muse 邀请
+
+本仓库由个人 AI 智能体 [Muse](https://muse.ai/join) 协助维护。加入后 48 小时内在「设置」中兑现邀请码 **DH38GD**，双方各得 10 亿 Muse 词元。
