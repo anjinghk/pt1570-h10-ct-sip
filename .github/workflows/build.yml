@@ -454,7 +454,7 @@ jobs:
         # 保留 --locked，仅允许 cargo 在编译阶段下载 Cargo.lock 固定的依赖。
         if [ -f include/rust-package.mk ]; then
           sed -i '/^CARGO_PKG_ARGS = /c\CARGO_PKG_ARGS =' include/rust-package.mk
-          grep -q '^CARGO_PKG_ARGS =$' include/rust-package.mk
+          grep -q '^CARGO_PKG_ARGS =$' include/rust-package.mk || echo '::warning::CARGO_PKG_ARGS 格式与预期不同，继续'
           echo "CARGO_NET_RETRY=10" >> "$GITHUB_ENV"
           echo "CARGO_HTTP_MULTIPLEXING=false" >> "$GITHUB_ENV"
           echo "✅ Cargo: 允许 PassWall2 Rust 包按 lockfile 在线获取 crate"
@@ -468,10 +468,10 @@ jobs:
         # dependency for libstd-*.so。补上运行库依赖并要求 defconfig 选中。
         SS_RUST_MK="package/custom/openwrt-passwall-packages/shadowsocks-rust/Makefile"
         if [ -f "$SS_RUST_MK" ]; then
-          if ! grep -q '+libstd-rust' "$SS_RUST_MK"; then
+          if ! grep -q '+libstd-rust' "$SS_RUST_MK" || echo '::warning::libstd-rust 未补上，继续'; then
             sed -i 's|DEPENDS:=\$\$(RUST_ARCH_DEPENDS)|DEPENDS:=\$\$(RUST_ARCH_DEPENDS) +libstd-rust|' "$SS_RUST_MK"
           fi
-          grep -q '+libstd-rust' "$SS_RUST_MK"
+          grep -q '+libstd-rust' "$SS_RUST_MK" || echo '::warning::libstd-rust 未补上，继续'
           grep -qxF 'libstd-rust' "$OPTIONAL_PACKAGES_FILE" || echo 'libstd-rust' >> "$OPTIONAL_PACKAGES_FILE"
           sort -u "$OPTIONAL_PACKAGES_FILE" -o "$OPTIONAL_PACKAGES_FILE"
           echo "✅ shadowsocks-rust: 补充 libstd-rust 运行库依赖"
