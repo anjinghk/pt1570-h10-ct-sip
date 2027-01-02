@@ -219,6 +219,8 @@ jobs:
     - name: Replace H.248 FXS daemon with SIP
       run: |
         sed -i 's/rtl9617c-fxs-h248/rtl9617c-fxs-sip/g' diy-part1.sh
+        grep -q 'rtl9617c-fxs-sip' diy-part1.sh || { echo '::error::H.248->SIP 替换未生效，上游 diy-part1.sh 可能已变更'; exit 1; }
+        ! grep -q 'rtl9617c-fxs-h248' diy-part1.sh || { echo '::error::diy-part1.sh 仍含 H.248 包'; exit 1; }
         grep -n 'rtl9617c-fxs-' diy-part1.sh
 
     - name: 环境自检
