@@ -80,9 +80,9 @@ on:
         default: false
         type: boolean
       passwall2:
-        description: '插件：PassWall 2（拉取 openwrt-passwall2 + passwall-packages）'
+        description: '插件：PassWall 2（默认关，已改用 Nikki）'
         required: false
-        default: true
+        default: false
         type: boolean
       mosdns:
         description: '可选插件：MosDNS（拉取 luci-app-mosdns + geo2txt）'
@@ -282,7 +282,7 @@ jobs:
     - name: Load custom feeds
       env:
         ADD_OPENCLASH: ${{ github.event.inputs.openclash || 'false' }}
-        ADD_PASSWALL2: ${{ github.event.inputs.passwall2 || 'true' }}
+        ADD_PASSWALL2: ${{ github.event.inputs.passwall2 || 'false' }}
         ADD_MOSDNS: ${{ github.event.inputs.mosdns || 'false' }}
         ADD_LUCKY: ${{ github.event.inputs.lucky || 'false' }}
         ADD_FTTR: ${{ github.event.inputs.rtl9617c_fttr || 'false' }}
@@ -310,6 +310,9 @@ jobs:
         EOF
         chmod +x package/custom/maofan/luci-theme-maofan/root/etc/uci-defaults/31-enable-maofan-theme
         rm -rf "$MAOFAN_TMP"
+        # Nikki（Mihomo 透明代理，替代 PassWall2）
+        grep -q '^src-git nikki ' feeds.conf.default || echo "src-git nikki https://github.com/nikkinikki-org/OpenWrt-nikki.git;main" >> feeds.conf.default
+
         echo "✅ MaoFan packages source ready: $(find package/custom/maofan -mindepth 1 -maxdepth 1 -type d -printf '%f ')"
 
     - name: Update feeds
@@ -388,6 +391,15 @@ jobs:
           echo "  + $pkg"
         done
 
+    - name: 启用 Nikki 透明代理
+      run: |
+        cd openwrt
+        for pkg in nikki luci-app-nikki luci-i18n-nikki-zh-cn; do
+          sed -i "/^# CONFIG_PACKAGE_${pkg} is not set\$/d; /^CONFIG_PACKAGE_${pkg}=/d" .config
+          echo "CONFIG_PACKAGE_${pkg}=y" >> .config
+          echo "  + $pkg"
+        done
+
     - name: 应用可选插件与额外软件包
       env:
         OPT_RTL9617C_PON: ${{ github.event.inputs.rtl9617c_pon || 'true' }}
@@ -398,7 +410,7 @@ jobs:
         OPT_RTL9617C_MULTIWAN: ${{ github.event.inputs.rtl9617c_multiwan || 'false' }}
         OPT_RTL9617C_STATUS_TEMP: ${{ github.event.inputs.rtl9617c_status_temp || 'true' }}
         OPT_OPENCLASH: ${{ github.event.inputs.openclash || 'false' }}
-        OPT_PASSWALL2: ${{ github.event.inputs.passwall2 || 'true' }}
+        OPT_PASSWALL2: ${{ github.event.inputs.passwall2 || 'false' }}
         OPT_MOSDNS: ${{ github.event.inputs.mosdns || 'false' }}
         OPT_LUCKY: ${{ github.event.inputs.lucky || 'false' }}
         OPT_WIREGUARD: ${{ github.event.inputs.wireguard || 'false' }}
@@ -411,7 +423,7 @@ jobs:
     - name: 处理 PassWall2 的 dnsmasq-full 依赖
       if: ${{ github.event.inputs.passwall2 != 'false' }}
       env:
-        OPT_PASSWALL2: ${{ github.event.inputs.passwall2 || 'true' }}
+        OPT_PASSWALL2: ${{ github.event.inputs.passwall2 || 'false' }}
         OPTIONAL_PACKAGES_FILE: ${{ runner.temp }}/optional-packages.txt
       run: |
         set -euo pipefail
@@ -626,6 +638,14 @@ jobs:
         tail -5 "${DC_LOG}"
         echo "--- defconfig 之后的实际选择 ---"
         grep -E "^CONFIG_TARGET_(taurus|DEVICE|ALL_PROFILES|MULTI_PROFILE|PER_DEVICE_ROOTFS)" .config || true
+
+        for sym in CONFIG_PACKAGE_nikki CONFIG_PACKAGE_luci-app-nikki CONFIG_PACKAGE_luci-i18n-nikki-zh-cn; do
+          if ! grep -q "^${sym}=y$" .config; then
+            echo "::error::${sym} 在 defconfig 后丢失（nikki feed 未拉取或依赖不满足）"
+            exit 1
+          fi
+        done
+        echo "✅ Nikki 已启用 (nikki + luci-app-nikki + zh-cn)"
 
         # 任何 "changes choice state" 都说明 .config 里给同一个 choice 写了两个成员。
         # 这种冲突 kconfig 只 warning 不报错，代价是符号被静默抹掉 —— 必须拦下。
