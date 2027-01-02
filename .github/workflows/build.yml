@@ -142,7 +142,7 @@ on:
       rtl9617c_fttr:
         description: '9617c 组件：FTTR 控制中心（仅天邑 TYFZA1 机型生效）'
         required: false
-        default: true
+        default: false
         type: boolean
       rtl9617c_fxs:
         description: '9617c 组件：FXS 电话口 / H.248（仅带电话口的机型生效）'
@@ -208,13 +208,17 @@ jobs:
     # ponwrt 走 ImmortalWrt 主线（内核 6.18），用 24.04 而非模板默认的 22.04：
     # 22.04 的 gcc-11 / python3.10 编 6.18 内核与新版 host 工具时会踩坑
     runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event.inputs.profile_custom || github.event.inputs.profile || 'default' }}
+      cancel-in-progress: false
 
     steps:
     - name: Checkout upstream source
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       with:
         repository: crysister/rtl9617c-immortalwrt
-        ref: 0f077fdcefbafcc55643fa082b344d0f58f32a64
+        ref: 0d78d9f6bc34356bd9387fb9bc8a23845d0d7b03
 
     - name: Replace H.248 FXS daemon with SIP
       run: |
@@ -281,7 +285,7 @@ jobs:
         ADD_PASSWALL2: ${{ github.event.inputs.passwall2 || 'true' }}
         ADD_MOSDNS: ${{ github.event.inputs.mosdns || 'false' }}
         ADD_LUCKY: ${{ github.event.inputs.lucky || 'false' }}
-        ADD_FTTR: ${{ github.event.inputs.rtl9617c_fttr || 'true' }}
+        ADD_FTTR: ${{ github.event.inputs.rtl9617c_fttr || 'false' }}
         ADD_FXS: ${{ github.event.inputs.rtl9617c_fxs || 'true' }}
       run: |
         [ -n "$FEEDS_CONF" ] && [ -e "$FEEDS_CONF" ] && mv "$FEEDS_CONF" openwrt/feeds.conf.default
@@ -1302,6 +1306,8 @@ jobs:
           echo "- SoC: \`${SOC}\`"
           echo "- 机型: \`${PROFILE}\`"
           echo "- 构建: $(date +'%Y-%m-%d %H:%M:%S %Z')"
+          echo "- feed rtl9617c: $(git -C feeds/rtl9617c rev-parse HEAD 2>/dev/null || echo unknown)"
+          echo "- feed rtl9617c_toys: $(git -C feeds/rtl9617c_toys rev-parse HEAD 2>/dev/null || echo unknown)"
         } > release.txt
         echo "status=success" >> "$GITHUB_OUTPUT"
 
